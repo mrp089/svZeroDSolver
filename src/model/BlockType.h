@@ -36,7 +36,8 @@ enum class BlockType {
   chamber_elastance_inductor_exponential = 21,
   impedance_bc = 22,
   valve_diode = 23,
-  chamber_cylinder = 24
+  chamber_cylinder = 24,
+  chamber_sphere_thick = 25
 };
 
 /**
