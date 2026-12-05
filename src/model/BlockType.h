@@ -39,7 +39,9 @@ enum class BlockType {
   chamber_cylinder = 24,
   chamber_sphere_thick = 25,
   chamber_sphere_one_fiber = 26,
-  chamber_cylinder_thin = 27
+  chamber_cylinder_thin = 27,
+  chamber_sphere_circadapt = 28,
+  chamber_triseg = 29
 };
 
 /**

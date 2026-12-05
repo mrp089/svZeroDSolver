@@ -18,6 +18,8 @@ Model::Model() {
       {"ChamberSphereThick", block_factory<ChamberSphereThick>()},
       {"ChamberSphereOneFiber", block_factory<ChamberSphereOneFiber>()},
       {"ChamberCylinderThin", block_factory<ChamberCylinderThin>()},
+      {"ChamberSphereCircAdapt", block_factory<ChamberSphereCircAdapt>()},
+      {"ChamberTriSeg", block_factory<ChamberTriSeg>()},
       {"BloodVesselJunction", block_factory<BloodVesselJunction>()},
       {"ClosedLoopCoronaryLeft", block_factory<ClosedLoopCoronaryLeftBC>()},
       {"ClosedLoopCoronaryRight", block_factory<ClosedLoopCoronaryRightBC>()},

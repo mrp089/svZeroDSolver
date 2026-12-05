@@ -931,6 +931,16 @@ void create_chambers(
                      chamber_name);
     generate_block(model, chamber_config["values"], chamber_type, chamber_name);
 
+    // The CircAdapt wall blocks are passive: a material and no activation
+    const bool passive_wall = chamber_type == "ChamberSphereCircAdapt" ||
+                              chamber_type == "ChamberTriSeg";
+    if (passive_wall) {
+      auto mat = generate_material(chamber_config["material"], chamber_name);
+      model.get_block(chamber_name)->set_material(std::move(mat));
+      DEBUG_MSG("Created chamber " << chamber_name);
+      continue;
+    }
+
     auto act_func = generate_activation_function(
         model, chamber_config["activation_function"], chamber_name);
     model.get_block(chamber_name)->set_activation_function(std::move(act_func));
