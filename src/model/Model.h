@@ -23,6 +23,7 @@
 #include "BloodVesselRC.h"
 #include "ChamberCylinder.h"
 #include "ChamberSphereThick.h"
+#include "ChamberCylinderThin.h"
 #include "ChamberElastanceInductor.h"
 #include "ChamberElastanceInductorExponential.h"
 #include "ChamberSphere.h"

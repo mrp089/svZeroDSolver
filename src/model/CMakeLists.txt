@@ -18,6 +18,7 @@ set(CXXSRCS
   ChamberSphere.cpp
   ChamberCylinder.cpp
   ChamberSphereThick.cpp
+  ChamberCylinderThin.cpp
   ChamberElastanceInductor.cpp
   ChamberElastanceInductorExponential.cpp
   ClosedLoopCoronaryBC.cpp
@@ -57,6 +58,7 @@ set(HDRS
   ChamberSphere.h
   ChamberCylinder.h
   ChamberSphereThick.h
+  ChamberCylinderThin.h
   ChamberElastanceInductor.h
   ChamberElastanceInductorExponential.h
   ClosedLoopCoronaryBC.h

@@ -38,7 +38,8 @@ enum class BlockType {
   valve_diode = 23,
   chamber_cylinder = 24,
   chamber_sphere_thick = 25,
-  chamber_sphere_one_fiber = 26
+  chamber_sphere_one_fiber = 26,
+  chamber_cylinder_thin = 27
 };
 
 /**

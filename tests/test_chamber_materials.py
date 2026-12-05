@@ -214,6 +214,57 @@ def test_sphere_one_fiber(name):
     assert np.max(np.abs(P - P_ref)) < 1e-6 * np.max(np.abs(P_ref))
 
 
+def cylinder_energy(lt, lz, mat, a_endo, a_epi):
+    """Membrane energy averaged over the helix angle (exact quadrature)."""
+    lr2 = 1.0 / (lt * lz) ** 2
+
+    def W(xi):
+        al = np.deg2rad(a_endo + (a_epi - a_endo) * xi)
+        I4f = lt**2 * np.cos(al) ** 2 + lz**2 * np.sin(al) ** 2
+        return ho_energy(lr2 + lt**2 + lz**2, I4f, lr2, 0.0, **mat)
+
+    return quad(W, 0.0, 1.0, epsabs=1e-13, epsrel=1e-12)[0]
+
+
+@pytest.mark.parametrize("name", ["neo_hookean", "isotropic", "fiber",
+                                  "fiber_sheet_switch"])
+def test_cylinder_thin(name):
+    """ChamberCylinderThin against the energy route of a closed thin tube.
+
+    In static equilibrium Vw dW/dlt / Ri = P dV/drho (radial) and
+    Vw dW/dlz = P dV/deps (axial, lids loaded by the cavity pressure), with
+    V = pi r^2 L lz and W averaged over the helix angle.
+    """
+    mat = MATERIALS[name]
+    Ri, t0, L, a_endo, a_epi = 0.02, 0.012, 0.06, 60.0, -60.0
+    V0 = np.pi * Ri**2 * L
+    Vw = 2.0 * np.pi * Ri * t0 * L
+    ch = passive_chamber(
+        "ChamberCylinderThin",
+        {"Ri": Ri, "thick0": t0, "length": L, "alpha_endo": a_endo,
+         "alpha_epi": a_epi, "gamma": 0.0, "num_elements": 8, "density": 0.0},
+        mat)
+    out = run(static_circuit(ch, 1.0 * V0, n=41))
+    rho, eps, P = out["radius:lv"], out["eps:lv"], out["pressure:vin:lv"]
+    h = 1e-6
+    P_rad, res_ax = [], []
+    for r_, e_, p_ in zip(rho, eps, P):
+        lt, lz = 1.0 + r_ / Ri, 1.0 + e_
+        r = Ri + r_
+        dWt = (cylinder_energy(lt + h, lz, mat, a_endo, a_epi)
+               - cylinder_energy(lt - h, lz, mat, a_endo, a_epi)) / (2 * h)
+        dWz = (cylinder_energy(lt, lz + h, mat, a_endo, a_epi)
+               - cylinder_energy(lt, lz - h, mat, a_endo, a_epi)) / (2 * h)
+        P_rad.append(Vw * dWt / Ri / (2.0 * np.pi * r * L * lz))
+        res_ax.append(Vw * dWz - p_ * np.pi * r**2 * L)
+    P_rad = np.array(P_rad)
+    Pmax = np.max(np.abs(P))
+    assert 1.0 + rho.max() / Ri > 1.2
+    assert np.max(np.abs(P - P_rad)) < 1e-6 * Pmax
+    # axial balance, scaled by the lid force
+    assert np.max(np.abs(res_ax)) < 1e-6 * Pmax * np.pi * Ri**2 * L
+
+
 def test_cylinder_newton():
     """ChamberCylinder with every Holzapfel-Ogden term and helical fibers.
 
