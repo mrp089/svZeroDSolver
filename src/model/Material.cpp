@@ -22,9 +22,12 @@ std::unique_ptr<Material> Material::create(const std::string& type_str) {
   if (type_str == "mooney_rivlin_exponential") {
     return std::make_unique<MooneyRivlinExponentialMaterial>();
   }
+  if (type_str == "holzapfel_ogden") {
+    return std::make_unique<HolzapfelOgdenMaterial>();
+  }
   throw std::runtime_error("Unknown material type '" + type_str +
                            "'. Must be one of: mooney_rivlin, exponential, "
-                           "mooney_rivlin_exponential");
+                           "mooney_rivlin_exponential, holzapfel_ogden");
 }
 
 double MooneyRivlinExponentialMaterial::get(const std::string& name) const {
@@ -92,4 +95,125 @@ Material::Mat3 MooneyRivlinExponentialMaterial::stress_derivatives(
                    h44 * dx4 * dI4b + w4 * ddI4b);
   }
   return 2.0 * (w1 * dI1b + w2 * dI2b + w4 * dI4b);
+}
+
+// --- Holzapfel-Ogden ---------------------------------------------------------
+
+namespace {
+
+/// Value, first and second derivative of the switched exponential term
+/// a/(2b) chi(x) (exp(b x^2) - 1), chi = 1/(1 + exp(-k x)), of a fiber or
+/// sheet family at x = I4 - 1 (zero for a = 0).
+struct SwitchedTerm {
+  double w = 0.0;  ///< dW/dx
+  double h = 0.0;  ///< d2W/dx2
+};
+
+SwitchedTerm switched_term(double a, double b, double k, double x) {
+  SwitchedTerm t;
+  if (a == 0.0) return t;
+  const double arg = b * x * x;
+  const bool capped = arg >= 300.0;
+  const double E = std::exp(std::min(arg, 300.0));
+  const double Em1 = capped ? E - 1.0 : std::expm1(arg);
+  const double chi = 1.0 / (1.0 + std::exp(-k * x));
+  const double dchi = k * chi * (1.0 - chi);
+  const double ddchi = k * dchi * (1.0 - 2.0 * chi);
+  const double c = a / (2.0 * b);
+  // above the cap the exponential is constant in x
+  const double dE = capped ? 0.0 : 2.0 * b * x * E;
+  const double ddE = capped ? 0.0 : 2.0 * b * E * (1.0 + 2.0 * arg);
+  t.w = c * (dchi * Em1 + chi * dE);
+  t.h = c * (ddchi * Em1 + 2.0 * dchi * dE + chi * ddE);
+  return t;
+}
+
+}  // namespace
+
+double HolzapfelOgdenMaterial::get(const std::string& name) const {
+  const auto it = params_.find(name);
+  return it == params_.end() ? 0.0 : it->second;
+}
+
+void HolzapfelOgdenMaterial::finalize() {
+  for (const auto& [a, b] : {std::pair<const char*, const char*>{"a4f", "b4f"},
+                             {"a4s", "b4s"},
+                             {"afs", "bfs"}}) {
+    if (get(a) != 0.0 && !(get(b) > 0.0)) {
+      throw std::runtime_error(std::string("holzapfel_ogden material: ") + b +
+                               " must be positive when " + a + " is not 0");
+    }
+  }
+  if (get("b") < 0.0) {
+    throw std::runtime_error("holzapfel_ogden material: b must not be negative");
+  }
+}
+
+Material::Mat3 HolzapfelOgdenMaterial::stress(const Mat3& C, double J,
+                                              const Vec3& f) const {
+  return stress_derivatives(C, J, f, 0, nullptr, nullptr, nullptr);
+}
+
+Material::Mat3 HolzapfelOgdenMaterial::stress_derivatives(
+    const Mat3& C, double J, const Vec3& f, int n, const Mat3* dC,
+    const double* dJ, Mat3* dS) const {
+  const double a = get("a"), b = get("b"), a4f = get("a4f"), b4f = get("b4f"),
+               a4s = get("a4s"), b4s = get("b4s"), afs = get("afs"),
+               bfs = get("bfs"), k = get("k");
+  const Vec3 s(1.0, 0.0, 0.0);  // sheet direction: the wall normal e_R
+  const Mat3 I = Mat3::Identity();
+  const Mat3 Mf = f * f.transpose();
+  const Mat3 Ms = s * s.transpose();
+  const Mat3 Mfs = 0.5 * (f * s.transpose() + s * f.transpose());
+  const Mat3 Cinv = C.inverse();
+  const double I1 = C.trace();
+  const double I4f = f.dot(C * f);
+  const double I4s = s.dot(C * s);
+  const double I8 = f.dot(C * s);
+  const double Jm23 = std::pow(J, -2.0 / 3.0);
+
+  // derivatives of the isochoric invariants with respect to C
+  const Mat3 dI1b = Jm23 * (I - (I1 / 3.0) * Cinv);
+  const Mat3 dI4fb = Jm23 * (Mf - (I4f / 3.0) * Cinv);
+  const Mat3 dI4sb = Jm23 * (Ms - (I4s / 3.0) * Cinv);
+  const Mat3 dI8b = Jm23 * (Mfs - (I8 / 3.0) * Cinv);
+
+  // gradient and (diagonal) Hessian of W in the isochoric invariants
+  const double x1 = Jm23 * I1 - 3.0;
+  const double x4f = Jm23 * I4f - 1.0, x4s = Jm23 * I4s - 1.0;
+  const double x8 = Jm23 * I8;
+  const double e1 = std::exp(std::min(b * x1, 300.0));
+  const double w1 = 0.5 * a * e1;
+  const double h11 = (b * x1 < 300.0) ? 0.5 * a * b * e1 : 0.0;
+  const SwitchedTerm tf = switched_term(a4f, b4f, k, x4f);
+  const SwitchedTerm ts = switched_term(a4s, b4s, k, x4s);
+  double w8 = 0.0, h88 = 0.0;
+  if (afs != 0.0) {
+    const double arg = bfs * x8 * x8;
+    const double e8 = std::exp(std::min(arg, 300.0));
+    w8 = afs * x8 * e8;
+    h88 = afs * e8 * (arg < 300.0 ? 1.0 + 2.0 * arg : 1.0);
+  }
+
+  for (int q = 0; q < n; q++) {
+    const Mat3& D = dC[q];
+    const double dJm23 = -(2.0 / 3.0) * Jm23 / J * dJ[q];
+    const Mat3 dCinv = -Cinv * D * Cinv;
+    // directional derivative of an invariant x = J^{-2/3} A:C (and of its
+    // gradient J^{-2/3}(A - (A:C)/3 C^{-1})) for the structural tensor A
+    auto dx = [&](double IA, double dIA) { return dJm23 * IA + Jm23 * dIA; };
+    auto dgrad = [&](const Mat3& A, double IA, double dIA) -> Mat3 {
+      return dJm23 * (A - (IA / 3.0) * Cinv) +
+             Jm23 * (-(dIA / 3.0) * Cinv - (IA / 3.0) * dCinv);
+    };
+    const double dI1 = D.trace();
+    const double dI4f = f.dot(D * f);
+    const double dI4s = s.dot(D * s);
+    const double dI8 = f.dot(D * s);
+    dS[q] = 2.0 * (h11 * dx(I1, dI1) * dI1b + w1 * dgrad(I, I1, dI1) +
+                   tf.h * dx(I4f, dI4f) * dI4fb + tf.w * dgrad(Mf, I4f, dI4f) +
+                   ts.h * dx(I4s, dI4s) * dI4sb + ts.w * dgrad(Ms, I4s, dI4s) +
+                   h88 * dx(I8, dI8) * dI8b + w8 * dgrad(Mfs, I8, dI8));
+  }
+  return 2.0 * (w1 * dI1b + tf.w * dI4fb + ts.w * dI4sb + w8 * dI8b);
 }

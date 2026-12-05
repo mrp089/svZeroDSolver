@@ -53,7 +53,7 @@
  * `scripts/chamber_tangents.py material`.
  *
  * Types (JSON `material` object): `mooney_rivlin`, `exponential`,
- * `mooney_rivlin_exponential`.
+ * `mooney_rivlin_exponential`, `holzapfel_ogden`.
  */
 class Material : public ParameterHolder {
  public:
@@ -103,7 +103,7 @@ class Material : public ParameterHolder {
    * @brief Factory: create a material from a type string
    *
    * @param type_str One of: "mooney_rivlin", "exponential",
-   * "mooney_rivlin_exponential"
+   * "mooney_rivlin_exponential", "holzapfel_ogden"
    * @return Unique pointer to the created material
    */
   static std::unique_ptr<Material> create(const std::string& type_str);
@@ -229,6 +229,88 @@ class ExponentialMaterial : public MooneyRivlinExponentialMaterial {
                                          {"C1", InputParameter()},
                                          {"C2", InputParameter()},
                                          {"C3", InputParameter()}}) {}
+};
+
+/**
+ * @brief Holzapfel-Ogden material in the form of svMultiPhysics
+ * (`HolzapfelOgden`)
+ *
+ * \f[
+ * W = \frac{a}{2b}e^{b(\bar I_1-3)}
+ * + \sum_{i=f,s}\frac{a_{4i}}{2b_{4i}}\,\chi_i
+ *   \left(e^{b_{4i}(\bar I_{4i}-1)^2}-1\right)
+ * + \frac{a_{fs}}{2b_{fs}}\left(e^{b_{fs}\bar I_8^2}-1\right),
+ * \qquad \chi_i = \frac{1}{1+e^{-k(\bar I_{4i}-1)}},
+ * \f]
+ * the law of \cite holzapfel09 with the smoothed tension switch \f$\chi_i\f$
+ * of svMultiPhysics. The isochoric invariants are
+ * \f$\bar I_1 = J^{-2/3}\,\mathrm{tr}\,C\f$,
+ * \f$\bar I_{4f} = J^{-2/3}\,\mathbf{e}_F\cdot C\cdot\mathbf{e}_F\f$,
+ * \f$\bar I_{4s} = J^{-2/3}\,\mathbf{e}_S\cdot C\cdot\mathbf{e}_S\f$ and
+ * \f$\bar I_8 = J^{-2/3}\,\mathbf{e}_F\cdot C\cdot\mathbf{e}_S\f$.
+ *
+ * **Sheet direction.** The chamber blocks describe the wall in an orthonormal
+ * basis whose first vector is the wall normal \f$\mathbf{e}_R\f$, and the
+ * sheet direction is taken as that normal, \f$\mathbf{e}_S = \mathbf{e}_R =
+ * (1, 0, 0)\f$, as for rule-based fibers whose sheets run transmurally. The
+ * fiber direction must then lie in the wall plane (\f$e_{F,R} = 0\f$).
+ *
+ * **Switch.** With \f$k = 0\f$, \f$\chi_i = 1/2\f$ for all strains: the fiber
+ * and sheet terms act in tension and compression with half the stiffness
+ * \f$a_{4i}\f$ (as in svMultiPhysics). A large \f$k\f$ approaches the
+ * tension-only terms of \cite holzapfel09.
+ *
+ * **Isotropic limit.** With \f$a_{4f} = a_{4s} = a_{fs} = 0\f$ the energy is
+ * the isotropic exponential \f$W = \tfrac{a}{2b}[e^{b(\bar I_1-3)} - 1]\f$
+ * (up to a constant), and with \f$b = 0\f$ the neo-Hookean
+ * \f$W = \tfrac a2(\bar I_1 - 3)\f$.
+ *
+ * Writing \f$x_1 = \bar I_1 - 3\f$, \f$x_{4i} = \bar I_{4i} - 1\f$ and
+ * \f$E_i = e^{b_{4i}x_{4i}^2}\f$, the gradient of \f$W\f$ in the invariants is
+ * \f$w_1 = \tfrac a2 e^{bx_1}\f$,
+ * \f$w_{4i} = \tfrac{a_{4i}}{2b_{4i}}\chi_i'(E_i - 1)
+ * + a_{4i}\chi_i x_{4i}E_i\f$ and
+ * \f$w_8 = a_{fs}\bar I_8 e^{b_{fs}\bar I_8^2}\f$, and its Hessian is
+ * diagonal with
+ * \f$h_{11} = \tfrac{ab}2e^{bx_1}\f$,
+ * \f$h_{4i} = \tfrac{a_{4i}}{2b_{4i}}\chi_i''(E_i - 1)
+ * + 2a_{4i}\chi_i'x_{4i}E_i + a_{4i}\chi_iE_i(1 + 2b_{4i}x_{4i}^2)\f$ and
+ * \f$h_{88} = a_{fs}e^{b_{fs}\bar I_8^2}(1 + 2b_{fs}\bar I_8^2)\f$, with
+ * \f$\chi_i' = k\chi_i(1-\chi_i)\f$ and \f$\chi_i'' = k\chi_i'(1-2\chi_i)\f$.
+ * The stress and its directional derivatives follow as for
+ * MooneyRivlinExponentialMaterial, with
+ * \f$\partial\bar I_8/\partial C = J^{-2/3}(\mathrm{sym}(\mathbf{e}_F\otimes
+ * \mathbf{e}_S) - \tfrac13 I_8 C^{-1})\f$. The exponents are capped at 300.
+ *
+ * Parameters (svMultiPhysics names, all optional, default 0): `a`, `b`,
+ * `a4f`, `b4f`, `a4s`, `b4s`, `afs`, `bfs`, `k`. A fiber, sheet or
+ * fiber-sheet term is off when its `a4f`, `a4s` or `afs` is 0; otherwise its
+ * `b4f`, `b4s` or `bfs` must be positive.
+ */
+class HolzapfelOgdenMaterial : public Material {
+ public:
+  HolzapfelOgdenMaterial()
+      : Material({{"a", InputParameter(true, false, true, 0.0)},
+                  {"b", InputParameter(true, false, true, 0.0)},
+                  {"a4f", InputParameter(true, false, true, 0.0)},
+                  {"b4f", InputParameter(true, false, true, 0.0)},
+                  {"a4s", InputParameter(true, false, true, 0.0)},
+                  {"b4s", InputParameter(true, false, true, 0.0)},
+                  {"afs", InputParameter(true, false, true, 0.0)},
+                  {"bfs", InputParameter(true, false, true, 0.0)},
+                  {"k", InputParameter(true, false, true, 0.0)}}) {}
+
+  /// Check that every active anisotropic term has a positive exponent
+  void finalize() override;
+
+  Mat3 stress(const Mat3& C, double J, const Vec3& f) const override;
+  Mat3 stress_derivatives(const Mat3& C, double J, const Vec3& f, int n,
+                          const Mat3* dC, const double* dJ,
+                          Mat3* dS) const override;
+
+ private:
+  /// Parameter value, 0 for a parameter not given
+  double get(const std::string& name) const;
 };
 
 #endif  // SVZERODSOLVER_MODEL_MATERIAL_HPP_
