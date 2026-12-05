@@ -39,7 +39,7 @@
     "number_of_time_pts_per_cardiac_cycle": 5000,
     "steady_initial": false,
     "output_variable_based": true,
-    "absolute_tolerance": 1e-08,
+    "absolute_tolerance": 1e-07,
     "output_all_cycles": false,
     "output_interval": 10,
     "max_iter_error_to_warning": true
@@ -180,23 +180,19 @@
   ],
   "valves": [
     {
-      "type": "ValveTanh",
+      "type": "ValveDiode",
       "name": "inlet_valve",
       "params": {
-        "Rmax": 2000000000.0,
-        "Rmin": 110000.0,
-        "Steepness": 10.0,
+        "R_forward": 110000.0,
         "upstream_block": "upstream_vessel",
         "downstream_block": "ventricle"
       }
     },
     {
-      "type": "ValveTanh",
+      "type": "ValveDiode",
       "name": "outlet_valve",
       "params": {
-        "Rmax": 2000000000.0,
-        "Rmin": 77000.0,
-        "Steepness": 10.0,
+        "R_forward": 77000.0,
         "upstream_block": "ventricle",
         "downstream_block": "proximal_compliance"
       }
