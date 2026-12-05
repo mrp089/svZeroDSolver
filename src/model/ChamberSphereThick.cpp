@@ -79,22 +79,7 @@ void ChamberSphereThick::setup_dofs(DOFHandler& dofhandler) {
                                     global_param_ids[ParamId::num_elements])));
   n_law = active_stress_->num_states();
 
-  // Composite three-point Gauss quadrature over [Ri, Re], from the
-  // endocardium (q = 0) to the epicardium. The weight carries the R^2 of the
-  // spherical volume element 4 pi R^2 dR; the 4 pi is a prefactor below.
-  const double gp[3] = {-std::sqrt(3.0 / 5.0), 0.0, std::sqrt(3.0 / 5.0)};
-  const double gw[3] = {5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0};
-  const double h = (re - ri) / n_ele;
-  quad.clear();
-  for (int e = 0; e < n_ele; e++) {
-    const double Ra = ri + e * h, Rb = ri + (e + 1) * h;
-    for (int q = 0; q < 3; q++) {
-      QuadPoint pt;
-      pt.R = 0.5 * (Ra + Rb) + 0.5 * (Rb - Ra) * gp[q];
-      pt.w = gw[q] * 0.5 * (Rb - Ra) * pt.R * pt.R;
-      quad.push_back(pt);
-    }
-  }
+  build_quadrature(ri, re, n_ele);
   n_quad = (int)quad.size();
 
   // Internal variables: endocardial displacement, the active stress states of
@@ -117,6 +102,36 @@ void ChamberSphereThick::setup_dofs(DOFHandler& dofhandler) {
   num_triplets.F = 6;
   num_triplets.E = 1;
   num_triplets.D = 5 + n_quad + 2 * n_law * n_quad * (n_law + 1);
+}
+
+void ChamberSphereThick::build_quadrature(double ri, double re, int n_ele) {
+  // Composite three-point Gauss quadrature over [Ri, Re], from the
+  // endocardium (q = 0) to the epicardium. The weight carries the R^2 of the
+  // spherical volume element 4 pi R^2 dR; the 4 pi is a prefactor below.
+  const double gp[3] = {-std::sqrt(3.0 / 5.0), 0.0, std::sqrt(3.0 / 5.0)};
+  const double gw[3] = {5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0};
+  const double h = (re - ri) / n_ele;
+  quad.clear();
+  for (int e = 0; e < n_ele; e++) {
+    const double Ra = ri + e * h, Rb = ri + (e + 1) * h;
+    for (int q = 0; q < 3; q++) {
+      QuadPoint pt;
+      pt.R = 0.5 * (Ra + Rb) + 0.5 * (Rb - Ra) * gp[q];
+      pt.w = gw[q] * 0.5 * (Rb - Ra) * pt.R * pt.R;
+      quad.push_back(pt);
+    }
+  }
+}
+
+void ChamberSphereOneFiber::build_quadrature(double ri, double re, int n_ele) {
+  (void)n_ele;
+  // The shell enclosing V0 + Vw/3 carries the whole wall volume
+  // 4 pi (Re^3 - Ri^3) / 3 (the 4 pi is a prefactor of the wall integral)
+  const double ri3 = ri * ri * ri, re3 = re * re * re;
+  QuadPoint pt;
+  pt.R = std::cbrt((2.0 * ri3 + re3) / 3.0);
+  pt.w = (re3 - ri3) / 3.0;
+  quad.assign(1, pt);
 }
 
 void ChamberSphereThick::update_constant(SparseSystem& system,
@@ -267,7 +282,7 @@ void ChamberSphereThick::update_solution(
 }
 
 void ChamberSphereThick::check_inputs() const {
-  const std::string where = "ChamberSphereThick '" + get_name() + "': ";
+  const std::string where = type_name() + " '" + get_name() + "': ";
   const double ri = model->get_parameter_value(global_param_ids[ParamId::Ri]);
   const double re = model->get_parameter_value(global_param_ids[ParamId::Re]);
   if (ri <= 0.0) throw std::runtime_error(where + "Ri must be positive.");

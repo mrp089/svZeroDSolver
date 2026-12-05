@@ -16,6 +16,7 @@ Model::Model() {
       {"ChamberSphere", block_factory<ChamberSphere>()},
       {"ChamberCylinder", block_factory<ChamberCylinder>()},
       {"ChamberSphereThick", block_factory<ChamberSphereThick>()},
+      {"ChamberSphereOneFiber", block_factory<ChamberSphereOneFiber>()},
       {"BloodVesselJunction", block_factory<BloodVesselJunction>()},
       {"ClosedLoopCoronaryLeft", block_factory<ClosedLoopCoronaryLeftBC>()},
       {"ClosedLoopCoronaryRight", block_factory<ClosedLoopCoronaryRightBC>()},

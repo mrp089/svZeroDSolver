@@ -192,6 +192,28 @@ def test_sphere_thick(name):
     assert np.max(np.abs(P - P_ref)) < 1e-6 * np.max(np.abs(P_ref))
 
 
+@pytest.mark.parametrize("name", MATERIALS.keys())
+def test_sphere_one_fiber(name):
+    """ChamberSphereOneFiber against the one-fiber relation of Arts et al.
+
+    P = sigma_f / (1 + 3 V / Vw) with sigma_f = lambda W'(lambda) and
+    lambda^3 = (V + Vw/3) / (V0 + Vw/3).
+    """
+    mat = MATERIALS[name]
+    Ri, Re = 0.025, 0.04
+    V0 = 4.0 / 3.0 * np.pi * Ri**3
+    Vw = 4.0 / 3.0 * np.pi * (Re**3 - Ri**3)
+    ch = passive_chamber("ChamberSphereOneFiber",
+                         {"Ri": Ri, "Re": Re, "gamma": 0.0, "density": 0.0},
+                         mat)
+    out = run(static_circuit(ch, 1.2 * V0))
+    V = 4.0 / 3.0 * np.pi * (Ri + out["radius:lv"]) ** 3
+    lam = ((V + Vw / 3.0) / (V0 + Vw / 3.0)) ** (1.0 / 3.0)
+    P_ref = np.array([l * dW_dlambda(l, mat) for l in lam]) / (1.0 + 3.0 * V / Vw)
+    P = out["pressure:vin:lv"]
+    assert np.max(np.abs(P - P_ref)) < 1e-6 * np.max(np.abs(P_ref))
+
+
 def test_cylinder_newton():
     """ChamberCylinder with every Holzapfel-Ogden term and helical fibers.
 

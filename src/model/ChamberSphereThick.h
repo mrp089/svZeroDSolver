@@ -247,13 +247,27 @@ class ChamberSphereThick : public Block {
    * @param model The model to which the block belongs
    */
   ChamberSphereThick(int id, Model* model)
-      : Block(id, model, BlockType::chamber_sphere_thick, BlockClass::chamber,
+      : ChamberSphereThick(id, model, BlockType::chamber_sphere_thick) {}
+
+ protected:
+  /**
+   * @brief Construct a block of this family with another block type (used by
+   * the blocks that only change the quadrature of the wall, see
+   * \ref ChamberSphereOneFiber)
+   *
+   * @param id Global ID of the block
+   * @param model The model to which the block belongs
+   * @param type Block type
+   */
+  ChamberSphereThick(int id, Model* model, BlockType type)
+      : Block(id, model, type, BlockClass::chamber,
               {{"Ri", InputParameter()},
                {"Re", InputParameter()},
                {"gamma", InputParameter()},
                {"num_elements", InputParameter(true, false, true, 10.0)},
                {"density", InputParameter(true, false, true, 1000.0)}}) {}
 
+ public:
   /**
    * @brief Set up the degrees of freedom (DOF) of the block
    *
@@ -335,7 +349,24 @@ class ChamberSphereThick : public Block {
     active_stress_ = std::move(as);
   }
 
- private:
+ protected:
+  /**
+   * @brief Quadrature of the wall in the reference radius
+   *
+   * Fills `quad` with points \f$R_q\f$ and weights \f$w_q\f$ such that
+   * \f$\int_{R_i}^{R_e} f(R)\,R^2\,\mathrm{d}R \approx \sum_q w_q f(R_q)\f$.
+   * The default is the composite three-point Gauss rule over `num_elements`
+   * sub-intervals, which converges to the exact thick sphere.
+   *
+   * @param ri Reference internal radius \f$R_i\f$
+   * @param re Reference external radius \f$R_e\f$
+   * @param n_ele Number of sub-intervals
+   */
+  virtual void build_quadrature(double ri, double re, int n_ele);
+
+  /// Block type name for messages
+  virtual std::string type_name() const { return "ChamberSphereThick"; }
+
   // --- Quadrature of the wall thickness ---
   int n_quad = 0;  ///< Number of quadrature points through the wall
   int n_law = 0;   ///< Number of active stress states per quadrature point
@@ -387,6 +418,70 @@ class ChamberSphereThick : public Block {
 
   /// Activation function driving the active stress law
   std::unique_ptr<ActivationFunction> activation_function_;
+};
+
+/**
+ * @brief One-fiber spherical chamber of \cite arts91
+ *
+ * The one-fiber model relates the cavity pressure to a single fiber stress
+ * and stretch representative of the whole wall. With the cavity volume
+ * \f$V\f$ and the wall volume \f$V_w\f$ it takes the fiber stretch
+ * \f[
+ * \lambda_f^3 = \frac{V + V_w/3}{V_0 + V_w/3}
+ * \f]
+ * and, from the balance of energy \f$P\,\mathrm{d}V = V_w\,\sigma_f\,
+ * \mathrm{d}\ln\lambda_f\f$, the pressure
+ * \f[
+ * P = \frac{\sigma_f}{1 + 3V/V_w},
+ * \f]
+ * the relation \f$\sigma_f/P = 1 + 3V/V_w\f$ of \cite arts91 that
+ * CircAdapt and TriSeg build on. Here the fiber stress is the conjugate of
+ * \f$\ln\lambda_f\f$ for the wall material under the equibiaxial in-plane
+ * stretch of a sphere, \f$\sigma_f = \lambda_f\,\Sigma:\partial E/
+ * \partial\lambda\f$, so the model shares the \ref Material of the other
+ * chamber blocks.
+ *
+ * The shell that encloses \f$V + V_w/3\f$ is the material shell at the
+ * reference radius \f$R_f = [(2R_i^3 + R_e^3)/3]^{1/3}\f$ of the exact
+ * incompressible spherical motion of \ref ChamberSphereThick. The one-fiber
+ * model is therefore \ref ChamberSphereThick with the wall integral replaced
+ * by a single point at \f$R_f\f$ that carries the whole wall volume,
+ * \f$w = (R_e^3 - R_i^3)/3\f$: the same equations, kinematics, inertia,
+ * viscosity and active stress, evaluated at one stretch. Its parameters,
+ * variables and outputs are those of \ref ChamberSphereThick
+ * (`num_elements` is ignored); for given volumes,
+ * \f$R_i = (3V_0/4\pi)^{1/3}\f$ and
+ * \f$R_e = (3(V_0 + V_w)/4\pi)^{1/3}\f$.
+ *
+ * ### Usage in json configuration file
+ *
+ *     "chambers": [
+ *        {
+ *            "type": "ChamberSphereOneFiber",
+ *            "name": "ventricle",
+ *            "values": {"Ri": 0.025, "Re": 0.035, "gamma": 0.0},
+ *            "activation_function": {},
+ *            "material": {},
+ *            "active_stress": {}
+ *        }
+ *     ]
+ */
+class ChamberSphereOneFiber : public ChamberSphereThick {
+ public:
+  /**
+   * @brief Construct a new ChamberSphereOneFiber object
+   *
+   * @param id Global ID of the block
+   * @param model The model to which the block belongs
+   */
+  ChamberSphereOneFiber(int id, Model* model)
+      : ChamberSphereThick(id, model, BlockType::chamber_sphere_one_fiber) {}
+
+ protected:
+  /// One point at the radius enclosing a third of the wall volume
+  void build_quadrature(double ri, double re, int n_ele) override;
+
+  std::string type_name() const override { return "ChamberSphereOneFiber"; }
 };
 
 #endif  // SVZERODSOLVER_MODEL_ChamberSphereThick_HPP_
