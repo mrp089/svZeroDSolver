@@ -288,3 +288,76 @@ def test_cylinder_newton():
     P = res[res["name"] == "pressure:vin:lv"]["y"].to_numpy()
     assert P.max() > 1e3  # the wall is loaded well into the exponential range
     assert iters.max() <= 6
+
+
+# Guccione walls [Pa] of Land et al. (2015): problem 2 (isotropic) and the
+# transversely isotropic law of problem 3
+GUCCIONE = {
+    "isotropic": {"c": 10e3, "bf": 1.0, "bt": 1.0, "bfs": 1.0},
+    "transverse": {"c": 2e3, "bf": 8.0, "bt": 2.0, "bfs": 4.0},
+}
+
+
+def guccione_sphere_energy(lam, mat):
+    """Guccione energy at the equibiaxial wall stretch lambda with an
+    in-plane fiber: E = diag(E_rr, E_t, E_t), Q = bf E_t^2 + bt (E_rr^2 + E_t^2)."""
+    e_t = 0.5 * (lam**2 - 1.0)
+    e_r = 0.5 * (lam**-4 - 1.0)
+    Q = mat["bf"] * e_t**2 + mat["bt"] * (e_r**2 + e_t**2)
+    return 0.5 * mat["c"] * np.expm1(Q)
+
+
+def guccione_chamber(type_, values, mat):
+    ch = passive_chamber(type_, values, {})
+    ch["material"] = {"type": "guccione", **mat}
+    return ch
+
+
+@pytest.mark.parametrize("name", GUCCIONE.keys())
+def test_sphere_thick_guccione(name):
+    """ChamberSphereThick with the Guccione wall against the exact thick
+    sphere, energy route."""
+    mat = GUCCIONE[name]
+    Ri, Re = 0.025, 0.04
+    V0 = 4.0 / 3.0 * np.pi * Ri**3
+    ch = guccione_chamber("ChamberSphereThick",
+                          {"Ri": Ri, "Re": Re, "gamma": 0.0, "density": 0.0,
+                           "num_elements": 32}, mat)
+    out = run(static_circuit(ch, 1.0 * V0))
+    r_i = Ri + out["radius:lv"]
+    P = out["pressure:vin:lv"]
+
+    def dW(lam, h=1e-6):
+        return (guccione_sphere_energy(lam + h, mat)
+                - guccione_sphere_energy(lam - h, mat)) / (2.0 * h)
+
+    def p_ref(r):
+        c = r**3 - Ri**3
+        lam_i, lam_e = r / Ri, (Re**3 + c) ** (1.0 / 3.0) / Re
+        if abs(lam_i - 1.0) < 1e-12:
+            return 0.0
+        return quad(lambda l: dW(l) / (l**3 - 1.0), lam_e, lam_i,
+                    epsabs=1e-12, epsrel=1e-10, limit=200)[0]
+
+    P_ref = np.array([p_ref(r) for r in r_i])
+    assert r_i.max() / Ri > 1.2
+    assert np.max(np.abs(P - P_ref)) < 1e-6 * np.max(np.abs(P_ref))
+
+
+def test_cylinder_newton_guccione():
+    """ChamberCylinder with the transversely isotropic Guccione wall and
+    helical fibers: exact tangent, Newton converges in a few iterations."""
+    Ri, Re, L = 0.019, 0.033, 0.057
+    ch = guccione_chamber(
+        "ChamberCylinder",
+        {"Ri": Ri, "Re": Re, "length": L, "alpha_endo": 60.0,
+         "alpha_epi": -60.0, "gamma": 0.0, "num_elements": 6, "density": 1.0},
+        GUCCIONE["transverse"])
+    V0 = np.pi * Ri**2 * L
+    solver = svzerod.Solver(static_circuit(ch, 0.6 * V0, n=41))
+    solver.run()
+    iters = np.array(solver.get_nonlinear_iterations())
+    res = solver.get_full_result()
+    P = res[res["name"] == "pressure:vin:lv"]["y"].to_numpy()
+    assert P.max() > 1e3
+    assert iters.max() <= 6

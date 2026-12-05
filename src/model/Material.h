@@ -313,4 +313,52 @@ class HolzapfelOgdenMaterial : public Material {
   double get(const std::string& name) const;
 };
 
+/**
+ * @brief Transversely isotropic Guccione material
+ *
+ * \f[
+ * W = \frac{c}{2}\left(e^Q - 1\right),\quad
+ * Q = b_f E_{ff}^2 + b_t\left(E_{ss}^2 + E_{nn}^2 + 2E_{sn}^2\right)
+ *   + 2b_{fs}\left(E_{fs}^2 + E_{fn}^2\right),
+ * \f]
+ * with the Green-Lagrange strain \f$E = \tfrac12(C - I)\f$ in a basis
+ * \f$(\mathbf{e}_F, \mathbf{e}_S, \mathbf{e}_N)\f$ (\cite guccione91; Land
+ * et al. 2015, benchmark problems 2 and 3). The response is isotropic in the
+ * sheet-normal plane, so only the fiber direction \f$\mathbf{f}\f$ enters:
+ * with \f$E_{ff} = \mathbf{f}\cdot E\mathbf{f}\f$ and
+ * \f$|E\mathbf{f}|^2 = E_{ff}^2 + E_{fs}^2 + E_{fn}^2\f$,
+ * \f[
+ * Q = b_f E_{ff}^2 + b_t\left(E:E - 2|E\mathbf{f}|^2 + E_{ff}^2\right)
+ *   + 2b_{fs}\left(|E\mathbf{f}|^2 - E_{ff}^2\right),
+ * \f]
+ * and \f$S = \partial W/\partial E = c\,e^Q T\f$ with
+ * \f$T = (b_f + b_t - 2b_{fs})E_{ff}\,\mathbf{f}\otimes\mathbf{f} + b_tE
+ * + (b_{fs} - b_t)(E\mathbf{f}\otimes\mathbf{f} + \mathbf{f}\otimes
+ * E\mathbf{f})\f$. With \f$b_f = b_t = b_{fs} = b\f$ the law is isotropic,
+ * \f$Q = b\,E:E\f$.
+ *
+ * The chamber blocks evaluate the material on isochoric motions (\f$J = 1\f$,
+ * where \f$\bar C = C\f$), so no volumetric split is applied; the volume
+ * ratio is ignored. The exponent is capped at 300.
+ *
+ * Parameters (svMultiPhysics names): `c` (positive), `bf`, `bt`, `bfs`
+ * (non-negative).
+ */
+class GuccioneMaterial : public Material {
+ public:
+  GuccioneMaterial()
+      : Material({{"c", InputParameter()},
+                  {"bf", InputParameter()},
+                  {"bt", InputParameter()},
+                  {"bfs", InputParameter()}}) {}
+
+  /// Check the signs of the parameters
+  void finalize() override;
+
+  Mat3 stress(const Mat3& C, double J, const Vec3& f) const override;
+  Mat3 stress_derivatives(const Mat3& C, double J, const Vec3& f, int n,
+                          const Mat3* dC, const double* dJ,
+                          Mat3* dS) const override;
+};
+
 #endif  // SVZERODSOLVER_MODEL_MATERIAL_HPP_

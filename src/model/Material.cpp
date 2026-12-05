@@ -25,9 +25,12 @@ std::unique_ptr<Material> Material::create(const std::string& type_str) {
   if (type_str == "holzapfel_ogden") {
     return std::make_unique<HolzapfelOgdenMaterial>();
   }
+  if (type_str == "guccione") {
+    return std::make_unique<GuccioneMaterial>();
+  }
   throw std::runtime_error("Unknown material type '" + type_str +
                            "'. Must be one of: mooney_rivlin, exponential, "
-                           "mooney_rivlin_exponential, holzapfel_ogden");
+                           "mooney_rivlin_exponential, holzapfel_ogden, guccione");
 }
 
 double MooneyRivlinExponentialMaterial::get(const std::string& name) const {
@@ -216,4 +219,53 @@ Material::Mat3 HolzapfelOgdenMaterial::stress_derivatives(
                    h88 * dx(I8, dI8) * dI8b + w8 * dgrad(Mfs, I8, dI8));
   }
   return 2.0 * (w1 * dI1b + tf.w * dI4fb + ts.w * dI4sb + w8 * dI8b);
+}
+
+void GuccioneMaterial::finalize() {
+  if (!(params_.at("c") > 0.0)) {
+    throw std::runtime_error("guccione material: c must be positive");
+  }
+  for (const char* b : {"bf", "bt", "bfs"}) {
+    if (params_.at(b) < 0.0) {
+      throw std::runtime_error(std::string("guccione material: ") + b +
+                               " must not be negative");
+    }
+  }
+}
+
+Material::Mat3 GuccioneMaterial::stress(const Mat3& C, double J,
+                                        const Vec3& f) const {
+  return stress_derivatives(C, J, f, 0, nullptr, nullptr, nullptr);
+}
+
+Material::Mat3 GuccioneMaterial::stress_derivatives(
+    const Mat3& C, double J, const Vec3& f, int n, const Mat3* dC,
+    const double* dJ, Mat3* dS) const {
+  (void)J;
+  (void)dJ;
+  const double c = params_.at("c"), bf = params_.at("bf"),
+               bt = params_.at("bt"), bfs = params_.at("bfs");
+  const Mat3 E = 0.5 * (C - Mat3::Identity());
+  const Mat3 F = f * f.transpose();
+  const Vec3 Ef = E * f;
+  const double Eff = f.dot(Ef);
+  const double Ef2 = Ef.squaredNorm();
+  const double EE = (E.array() * E.array()).sum();
+  const Mat3 G = Ef * f.transpose() + f * Ef.transpose();
+  const double Q = bf * Eff * Eff + bt * (EE - 2.0 * Ef2 + Eff * Eff) +
+                   2.0 * bfs * (Ef2 - Eff * Eff);
+  const double eQ = c * std::exp(std::min(Q, 300.0));
+  const double cF = bf + bt - 2.0 * bfs, cG = bfs - bt;
+  const Mat3 T = cF * Eff * F + bt * E + cG * G;
+  for (int k = 0; k < n; k++) {
+    const Mat3 dE = 0.5 * dC[k];
+    const Vec3 dEf = dE * f;
+    const double dEff = f.dot(dEf);
+    // dQ = dQ/dE : dE with dQ/dE = 2 T
+    const double dQ = 2.0 * (T.array() * dE.array()).sum();
+    const Mat3 dT = cF * dEff * F + bt * dE +
+                    cG * (dEf * f.transpose() + f * dEf.transpose());
+    dS[k] = eQ * (dQ * T + dT);
+  }
+  return eQ * T;
 }
