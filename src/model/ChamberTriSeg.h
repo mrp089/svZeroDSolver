@@ -49,8 +49,16 @@
  * ### Parameters
  *
  * * `Vw_LW`, `Vw_SW`, `Vw_RW` - Wall volumes
- * * `Am_ref_LW`, `Am_ref_SW`, `Am_ref_RW` - Midwall areas at zero natural
- *   myofiber strain before the curvature correction
+ * * `Am_ref_LW`, `Am_ref_SW`, `Am_ref_RW` - Midwall areas of the myocardium
+ *   at zero natural myofiber strain before the curvature correction
+ * * `Am_dead_LW`, `Am_dead_RW` - Optional (default 0): non-contractile parts
+ *   of the free-wall midwall surfaces, which do not stretch (see
+ *   CircAdaptWall.h). In CircAdapt they are the valve orifices of each
+ *   ventricle (the AmDead of its source, zero for the septum); for a heart
+ *   cut at the base they are the parts of the cut plane that close each
+ *   cavity's midwall surface, so that along the septal rim of the base the
+ *   free walls, through their dead areas, meet the septum as at the
+ *   junction.
  *
  * All walls share the chamber's `material` (\ref Material). The block has no
  * activation.
@@ -75,6 +83,8 @@ class ChamberTriSeg : public Block {
     Am_ref_LW = 3,
     Am_ref_SW = 4,
     Am_ref_RW = 5,
+    Am_dead_LW = 6,
+    Am_dead_RW = 7,
   };
 
   /**
@@ -90,7 +100,9 @@ class ChamberTriSeg : public Block {
                {"Vw_RW", InputParameter()},
                {"Am_ref_LW", InputParameter()},
                {"Am_ref_SW", InputParameter()},
-               {"Am_ref_RW", InputParameter()}}) {}
+               {"Am_ref_RW", InputParameter()},
+               {"Am_dead_LW", InputParameter(true, false, true, 0.0)},
+               {"Am_dead_RW", InputParameter(true, false, true, 0.0)}}) {}
 
   void setup_dofs(DOFHandler& dofhandler) override;
 

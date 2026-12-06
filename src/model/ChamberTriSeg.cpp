@@ -25,6 +25,12 @@ void ChamberTriSeg::setup_dofs(DOFHandler& dofhandler) {
                                "positive");
     }
   }
+  for (int i : {Am_dead_LW, Am_dead_RW}) {
+    if (!(model->get_parameter_value(global_param_ids[i]) >= 0.0)) {
+      throw std::runtime_error("ChamberTriSeg " + get_name() +
+                               ": non-contractile areas must not be negative");
+    }
+  }
   // mass (2), pressure equality (2), junction (2), cavity pressure (2)
   Block::setup_dofs_(dofhandler, 8, {"volume_lv", "volume_rv", "vm_sw", "y_m"});
 }
@@ -70,11 +76,13 @@ void ChamberTriSeg::update_solution(
   const double vml = vms - V_l - 0.5 * (vw_l + vw_s);
   const double vmr = vms + V_r + 0.5 * (vw_r + vw_s);
   const circadapt::Segment L =
-      circadapt::cap(*material_, Dual(vml, 1.0, 0.0), Y, vw_l, par(Am_ref_LW));
+      circadapt::cap(*material_, Dual(vml, 1.0, 0.0), Y, vw_l, par(Am_ref_LW),
+                     par(Am_dead_LW));
   const circadapt::Segment S =
       circadapt::cap(*material_, Dual(vms, 1.0, 0.0), Y, vw_s, par(Am_ref_SW));
   const circadapt::Segment R =
-      circadapt::cap(*material_, Dual(vmr, 1.0, 0.0), Y, vw_r, par(Am_ref_RW));
+      circadapt::cap(*material_, Dual(vmr, 1.0, 0.0), Y, vw_r, par(Am_ref_RW),
+                     par(Am_dead_RW));
 
   // d(Vm_LW)/d(V_lv) = -1, d(Vm_RW)/d(V_rv) = 1, d(Vm_w)/d(Vm_sw) = 1
   auto set = [&](int e, const Dual& l, const Dual& s, const Dual& r) {
@@ -82,7 +90,8 @@ void ChamberTriSeg::update_solution(
     system.C.coeffRef(row) = l.v + s.v + r.v;
     system.dC_dy.coeffRef(row, global_var_ids[i_vlv]) = -l.d[0];
     system.dC_dy.coeffRef(row, global_var_ids[i_vrv]) = r.d[0];
-    system.dC_dy.coeffRef(row, global_var_ids[i_vms]) = l.d[0] + s.d[0] + r.d[0];
+    system.dC_dy.coeffRef(row, global_var_ids[i_vms]) =
+        l.d[0] + s.d[0] + r.d[0];
     system.dC_dy.coeffRef(row, global_var_ids[i_ym]) = l.d[1] + s.d[1] + r.d[1];
   };
   // Junction equilibrium, axial and radial (scaled by 2 / y_m to pressures)

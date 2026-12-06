@@ -29,6 +29,19 @@
  * and \f$\cos\alpha = (y_m^2 - x_m^2)/(x_m^2 + y_m^2)\f$, and the transmural
  * pressure is \f$p = 2 T_x / y_m = 2 T_m C_m\f$.
  *
+ * A wall may include a non-contractile area \f$A_{m,dead}\f$ that is part of
+ * its midwall surface but carries no myocardium and does not stretch, as in
+ * CircAdapt, where it stands for the valve orifices in the basal sheet of a
+ * ventricle (Arts et al. 2012, PLoS Comput. Biol. 8:e1002369; Augustin et al.
+ * 2021, Comput. Methods Appl. Mech. Eng. 386:114092, Eq. A.16; the AmDead of
+ * the CircAdapt source). The myocardium then has the midwall area
+ * \f$A_t = A_m - A_{m,dead}\f$, which takes the place of \f$A_m\f$ in
+ * \f$\varepsilon_f\f$, \f$T_m\f$ and \f$z\f$ (the wall volume is spread over
+ * the myocardium only), while the cap geometry, and so \f$C_m\f$ and the
+ * junction components, belong to the whole midwall surface. Since
+ * \f$dA_t = dA_m\f$, \f$T_m\,dA_m = V_w \sigma_f\, d\varepsilon_f\f$ still
+ * holds. Without a dead area, \f$A_t = A_m\f$.
+ *
  * The myofiber stress comes from the hyperelastic wall material: with the
  * fiber stretch \f$\lambda_f = e^{\varepsilon_f}\f$,
  * \f$\sigma_f = \lambda_f \hat W'(\lambda_f)\f$, where \f$\hat W\f$ is the
@@ -110,7 +123,8 @@ inline void fiber_stress(const Material& mat, double lam, double& sig,
   Mat3 dS;
   const Mat3 S = mat.stress_derivatives(C, 1.0, f, 1, &dC, &dJ, &dS);
   const double dW = (S.array() * A.array()).sum();
-  const double d2W = (dS.array() * A.array()).sum() + (S.array() * B.array()).sum();
+  const double d2W =
+      (dS.array() * A.array()).sum() + (S.array() * B.array()).sum();
   sig = lam * dW;
   dsig = lam * (dW + lam * d2W);
 }
@@ -130,18 +144,27 @@ struct Segment {
 /**
  * @brief Myofiber strain and midwall tension of a wall with midwall area and
  * curvature (Eqs. 15-16).
+ *
+ * @param Am_dead Non-contractile part of the midwall area (zero: none); the
+ * myocardium has the midwall area Am - Am_dead
  */
 inline void tension(const Material& mat, const Dual& Am, const Dual& Cm,
-                    double Vw, double Am_ref, Segment& g) {
+                    double Vw, double Am_ref, Segment& g,
+                    double Am_dead = 0.0) {
   g.Am = Am;
   g.Cm = Cm;
-  g.z = (1.5 * Vw) * Cm / Am;
+  const Dual At = Am - Am_dead;
+  if (!(At.v > 0.0)) {
+    throw std::runtime_error(
+        "CircAdapt wall: the non-contractile area exceeds the midwall area");
+  }
+  g.z = (1.5 * Vw) * Cm / At;
   const Dual z2 = g.z * g.z;
-  g.ef = 0.5 * log(Am / Am_ref) - z2 / 12.0 - 0.019 * z2 * z2;
+  g.ef = 0.5 * log(At / Am_ref) - z2 / 12.0 - 0.019 * z2 * z2;
   double sig, dsig;
   fiber_stress(mat, std::exp(g.ef.v), sig, dsig);
   const Dual sf = chain(g.ef, sig, dsig);
-  g.Tm = (0.5 * Vw) * sf / Am * (1.0 + z2 / 3.0 + 0.2 * z2 * z2);
+  g.Tm = (0.5 * Vw) * sf / At * (1.0 + z2 / 3.0 + 0.2 * z2 * z2);
   g.p = 2.0 * g.Tm * Cm;
 }
 
@@ -152,11 +175,12 @@ inline void tension(const Material& mat, const Dual& Am, const Dual& Cm,
  * @param Vm Midwall volume (signed, positive for a cap convex towards +x)
  * @param y Junction radius
  * @param Vw Wall volume
- * @param Am_ref Midwall area at zero natural myofiber strain without
- * curvature correction
+ * @param Am_ref Midwall area of the myocardium at zero natural myofiber
+ * strain without curvature correction
+ * @param Am_dead Non-contractile part of the midwall area (zero: none)
  */
-inline Segment cap(const Material& mat, const Dual& Vm, const Dual& y, double Vw,
-                   double Am_ref) {
+inline Segment cap(const Material& mat, const Dual& Vm, const Dual& y,
+                   double Vw, double Am_ref, double Am_dead = 0.0) {
   if (!(y.v > 0.0)) {
     throw std::runtime_error(
         "TriSeg: the junction radius y_m must be positive; give the block "
@@ -164,14 +188,16 @@ inline Segment cap(const Material& mat, const Dual& Vm, const Dual& y, double Vw
   }
   // x from V = pi/6 x (x^2 + 3 y^2): x = 2 y sinh(asinh(3 V / (pi y^3)) / 3)
   const double y3 = y.v * y.v * y.v;
-  const double xv = 2.0 * y.v * std::sinh(std::asinh(3.0 * Vm.v / (M_PI * y3)) / 3.0);
+  const double xv =
+      2.0 * y.v * std::sinh(std::asinh(3.0 * Vm.v / (M_PI * y3)) / 3.0);
   const double q = xv * xv + y.v * y.v;
   const double dx_dV = 2.0 / (M_PI * q);
   const double dx_dy = -2.0 * xv * y.v / q;
   Segment g;
-  g.x = Dual(xv, dx_dV * Vm.d[0] + dx_dy * y.d[0], dx_dV * Vm.d[1] + dx_dy * y.d[1]);
+  g.x = Dual(xv, dx_dV * Vm.d[0] + dx_dy * y.d[0],
+             dx_dV * Vm.d[1] + dx_dy * y.d[1]);
   const Dual q2 = g.x * g.x + y * y;
-  tension(mat, M_PI * q2, 2.0 * g.x / q2, Vw, Am_ref, g);
+  tension(mat, M_PI * q2, 2.0 * g.x / q2, Vw, Am_ref, g, Am_dead);
   // 2 T_y / y with T_y = T_m (y^2 - x^2) / (x^2 + y^2)
   g.ty = 2.0 * g.Tm * (y * y - g.x * g.x) / (q2 * y);
   return g;
