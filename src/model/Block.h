@@ -111,8 +111,10 @@ class Block {
   /**
    * @brief Destroy the Block object
    *
+   * Virtual: the model owns its blocks through pointers to Block, so a
+   * derived block's own members are destroyed only through this.
    */
-  ~Block();
+  virtual ~Block();
 
   /**
    * @brief Copy the Block object
