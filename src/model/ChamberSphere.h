@@ -109,7 +109,8 @@
  *
  * Furthermore, a `material` object is required to select and parameterize
  * the material model for the elastic stress term \f$S_\text{el}(r, r_0)\f$
- * (see \ref SphereMaterial, e.g. `exponential`, `mooney_rivlin`).
+ * (see \ref SphereMaterial, e.g. `exponential`, `mooney_rivlin`,
+ * `titin_collagen`).
  *
  * Finally, an `active_stress` object is required to select and parameterize
  * the active stress model (see \ref ActiveStress, e.g. `strain_independent`,
@@ -157,7 +158,9 @@
  * \f$S_\text{pas} = S - \tau\f$
  *
  * The `strain_dependent` active stress model adds `sigma_c`, `sigma_s`
- * and `e_s`. None of these appears in a governing equation.
+ * and `e_s`; the `titin_collagen` material adds `sarcomere_length`,
+ * `titin_stress` and `collagen_stress` after them. None of these appears in
+ * a governing equation.
  *
  */
 class ChamberSphere : public Block {

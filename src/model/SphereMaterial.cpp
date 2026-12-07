@@ -18,8 +18,11 @@ std::unique_ptr<SphereMaterial> SphereMaterial::create(
   if (type_str == "exponential") {
     return std::make_unique<ExponentialMaterial>();
   }
+  if (type_str == "titin_collagen") {
+    return std::make_unique<TitinCollagenMaterial>();
+  }
   throw std::runtime_error("Unknown material type '" + type_str +
-                           "'. Must be one of: mooney_rivlin, exponential");
+                           "'. Must be one of: mooney_rivlin, exponential, titin_collagen");
 }
 
 SphericalStressResult MooneyRivlinMaterial::compute(double radius,
@@ -86,4 +89,64 @@ SphericalStressResult ExponentialMaterial::compute(double radius,
       (pow(radius0, 6) * pow(radius + radius0, 19));
 
   return res;
+}
+
+void TitinCollagenMaterial::finalize() {
+  if (params_.at("SL0") <= 0.0) {
+    throw std::runtime_error("titin_collagen material: SL0 must be positive");
+  }
+  for (const char* name : {"k_titin", "b_titin", "k_collagen", "b_collagen"}) {
+    if (params_.at(name) < 0.0) {
+      throw std::runtime_error(std::string("titin_collagen material: ") +
+                               name + " must not be negative");
+    }
+  }
+}
+
+TitinCollagenMaterial::Nominal TitinCollagenMaterial::titin(double SL) const {
+  const double k = params_.at("k_titin");
+  const double b = params_.at("b_titin");
+  const double x = SL - params_.at("SL_titin");
+  if (x >= 0.0) {
+    const double e = exp(b * x);
+    return {k * (e - 1.0), k * b * e};
+  }
+  // linear restoring force below slack length, C1-continuous at x = 0
+  return {k * b * x, k * b};
+}
+
+TitinCollagenMaterial::Nominal TitinCollagenMaterial::collagen(
+    double SL) const {
+  const double k = params_.at("k_collagen");
+  const double b = params_.at("b_collagen");
+  const double x = SL - params_.at("SL_collagen");
+  if (x <= 0.0) {
+    return {0.0, 0.0};  // collagen fibers are slack and carry no compression
+  }
+  const double e = exp(b * x);
+  return {k * (e - 1.0 - b * x), k * b * (e - 1.0)};
+}
+
+SphericalStressResult TitinCollagenMaterial::compute(double radius,
+                                                     double radius0) const {
+  const double SL0 = params_.at("SL0");
+  const double lam = 1.0 + radius / radius0;
+  const double SL = SL0 * lam;
+
+  const Nominal t = titin(SL);
+  const Nominal c = collagen(SL);
+  const double P = t.P + c.P;
+  const double dP_dlam = (t.dP_dSL + c.dP_dSL) * SL0;
+
+  SphericalStressResult res;
+  res.C_val = P / lam;
+  res.dC_dy_radius = (dP_dlam / lam - P / (lam * lam)) / radius0;
+  return res;
+}
+
+std::vector<double> TitinCollagenMaterial::compute_outputs(
+    double radius, double radius0) const {
+  const double lam = 1.0 + radius / radius0;
+  const double SL = params_.at("SL0") * lam;
+  return {SL, titin(SL).P / lam, collagen(SL).P / lam};
 }

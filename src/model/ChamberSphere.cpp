@@ -52,6 +52,9 @@ void ChamberSphere::setup_dofs(DOFHandler& dofhandler) {
   for (const auto& name : active_stress_->extra_output_names()) {
     output_var_names.push_back(name);
   }
+  for (const auto& name : material_->extra_output_names()) {
+    output_var_names.push_back(name);
+  }
 
   const int num_equations =
       ActiveStress::NUM_CORE_EQNS + active_stress_->num_extra_equations();
@@ -169,6 +172,20 @@ void ChamberSphere::update_outputs(
                             y[global_var_ids[ActiveStress::TAU_VAR]];
 
   active_stress_->update_outputs(y, ydot, global_var_ids, base + 1);
+
+  // material outputs follow the active stress model's
+  const int material_base =
+      base + 1 +
+      static_cast<int>(active_stress_->extra_output_names().size());
+  const double radius = y[global_var_ids[ActiveStress::RADIUS_VAR]];
+  const double radius0 =
+      model->get_parameter_value(global_param_ids[ParamId::radius0]);
+  const std::vector<double> material_outputs =
+      material_->compute_outputs(radius, radius0);
+  for (size_t i = 0; i < material_outputs.size(); i++) {
+    y[global_var_ids[material_base + static_cast<int>(i)]] =
+        material_outputs[i];
+  }
 }
 
 void ChamberSphere::set_material(std::unique_ptr<SphereMaterial> m) {
