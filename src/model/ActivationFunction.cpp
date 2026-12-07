@@ -71,15 +71,23 @@ double PiecewiseCosineActivation::compute(double time) {
   const double contract_duration = params_.at("contract_duration");
   const double relax_duration = params_.at("relax_duration");
 
+  // Non-negative remainder, mod(t - t_start, T) as in the documented formula.
+  // std::fmod keeps the sign of its first argument, which switched off a
+  // phase that wraps across the cycle boundary during the first cycle
+  // (t < t_start).
+  auto mod_period = [this](double x) {
+    const double r = std::fmod(x, cardiac_period_);
+    return r < 0.0 ? r + cardiac_period_ : r;
+  };
+
   double phi = 0.0;
-  double piecewise_condition =
-      std::fmod(time - contract_start, cardiac_period_);
+  double piecewise_condition = mod_period(time - contract_start);
 
   if (0.0 <= piecewise_condition && piecewise_condition < contract_duration) {
     phi = 0.5 *
           (1.0 - std::cos((M_PI * piecewise_condition) / contract_duration));
   } else {
-    piecewise_condition = std::fmod(time - relax_start, cardiac_period_);
+    piecewise_condition = mod_period(time - relax_start);
     if (0.0 <= piecewise_condition && piecewise_condition < relax_duration) {
       phi =
           0.5 * (1.0 + std::cos((M_PI * piecewise_condition) / relax_duration));
