@@ -1,0 +1,247 @@
+{
+  "description": {
+    "description of test case": "chamber sphere with the titin_collagen material (separate titin and collagen passive fiber stresses, reported as post-processing outputs) and strain-dependent active stress; same circuit as chamber_sphere_straindependent_Caruel.json"
+  },
+  "boundary_conditions": [
+    {
+      "bc_name": "IN",
+      "bc_type": "PRESSURE",
+      "bc_values": {
+        "P": [
+          800,
+          800
+        ],
+        "t": [
+          0.0,
+          0.8
+        ]
+      }
+    },
+    {
+      "bc_name": "OUT",
+      "bc_type": "PRESSURE",
+      "bc_values": {
+        "P": [
+          1000,
+          1000
+        ],
+        "t": [
+          0,
+          0.8
+        ]
+      }
+    }
+  ],
+  "simulation_parameters": {
+    "number_of_cardiac_cycles": 10,
+    "use_cycle_to_cycle_error": false,
+    "cardiac_period": 0.8,
+    "number_of_time_pts_per_cardiac_cycle": 2000,
+    "steady_initial": false,
+    "output_variable_based": true,
+    "absolute_tolerance": 1e-08,
+    "output_all_cycles": false,
+    "output_interval": 10,
+    "max_iter_error_to_warning": true
+  },
+  "vessels": [
+    {
+      "boundary_conditions": {
+        "inlet": "IN"
+      },
+      "vessel_id": 0,
+      "vessel_length": 2.0,
+      "vessel_name": "upstream_vessel",
+      "zero_d_element_type": "BloodVessel",
+      "zero_d_element_values": {
+        "R_poiseuille": 0.0,
+        "C": 1e-09
+      }
+    },
+    {
+      "vessel_id": 1,
+      "vessel_name": "proximal_compliance",
+      "zero_d_element_type": "BloodVessel",
+      "zero_d_element_values": {
+        "R_poiseuille": 0.0,
+        "C": 2.5e-09
+      }
+    },
+    {
+      "vessel_id": 2,
+      "vessel_name": "proximal_resistance",
+      "zero_d_element_type": "BloodVessel",
+      "zero_d_element_values": {
+        "R_poiseuille": 8000000.0,
+        "C": 0.0
+      }
+    },
+    {
+      "vessel_id": 3,
+      "vessel_name": "distal_compliance",
+      "zero_d_element_type": "BloodVessel",
+      "zero_d_element_values": {
+        "R_poiseuille": 0.0,
+        "C": 1e-08
+      }
+    },
+    {
+      "boundary_conditions": {
+        "outlet": "OUT"
+      },
+      "vessel_id": 4,
+      "vessel_name": "distal_resistance",
+      "zero_d_element_type": "BloodVessel",
+      "zero_d_element_values": {
+        "R_poiseuille": 100000000.0,
+        "C": 0.0
+      }
+    }
+  ],
+  "chambers": [
+    {
+      "type": "ChamberSphere",
+      "name": "ventricle",
+      "values": {
+        "rho": 1050.0,
+        "thick0": 0.010636,
+        "radius0": 0.032364,
+        "eta": 50.0
+      },
+      "activation_function": {
+        "type": "piecewise_rate",
+        "u_t": [
+          0.0,
+          0.03125,
+          0.275,
+          0.3625,
+          0.4125,
+          0.525,
+          0.5875,
+          1.0
+        ],
+        "u_values": [
+          -20.0,
+          30.0,
+          30.0,
+          0.0,
+          -30.0,
+          -30.0,
+          -20.0,
+          -20.0
+        ]
+      },
+      "material": {
+        "type": "titin_collagen",
+        "SL0": 1.9,
+        "SL_titin": 1.9,
+        "k_titin": 149.4,
+        "b_titin": 12.456,
+        "SL_collagen": 1.9687,
+        "k_collagen": 35.01,
+        "b_collagen": 20.57
+      },
+      "active_stress": {
+        "type": "strain_dependent",
+        "E_s": 30000000.0,
+        "mu": 70.0,
+        "alpha_r": 0.12,
+        "alpha": 1.5,
+        "k_0": 930060.0,
+        "sigma_0": 93006.0,
+        "n0_e_c": [
+          -0.16724376731301932,
+          -0.09972299168975068,
+          -0.05124653739612184,
+          0.0,
+          0.05401662049861489,
+          0.11080332409972315,
+          0.17036011080332414,
+          0.23268698060941828,
+          0.2977839335180055,
+          0.509695290858726
+        ],
+        "n0_values": [
+          0.0,
+          0.25,
+          0.45,
+          0.63,
+          0.78,
+          0.89,
+          0.96,
+          1.0,
+          1.0,
+          0.6
+        ],
+        "m0_e_c": [
+          -1.0,
+          2.0
+        ],
+        "m0_values": [
+          1.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "valves": [
+    {
+      "type": "ValveDiode",
+      "name": "inlet_valve",
+      "params": {
+        "R_forward": 110000.0,
+        "upstream_block": "upstream_vessel",
+        "downstream_block": "ventricle"
+      }
+    },
+    {
+      "type": "ValveDiode",
+      "name": "outlet_valve",
+      "params": {
+        "R_forward": 77000.0,
+        "upstream_block": "ventricle",
+        "downstream_block": "proximal_compliance"
+      }
+    }
+  ],
+  "junctions": [
+    {
+      "junction_name": "J0",
+      "junction_type": "NORMAL_JUNCTION",
+      "inlet_vessels": [
+        1
+      ],
+      "outlet_vessels": [
+        2
+      ]
+    },
+    {
+      "junction_name": "J1",
+      "junction_type": "NORMAL_JUNCTION",
+      "inlet_vessels": [
+        2
+      ],
+      "outlet_vessels": [
+        3
+      ]
+    },
+    {
+      "junction_name": "J2",
+      "junction_type": "NORMAL_JUNCTION",
+      "inlet_vessels": [
+        3
+      ],
+      "outlet_vessels": [
+        4
+      ]
+    }
+  ],
+  "initial_condition": {
+    "pressure:upstream_vessel:inlet_valve": 1200.0,
+    "pressure:inlet_valve:ventricle": 800.0,
+    "pressure:ventricle:outlet_valve": 800.0,
+    "radius:ventricle": 0.0025,
+    "e_c:ventricle": 0.0802298202893269,
+    "omega:ventricle": 1.0
+  }
+}

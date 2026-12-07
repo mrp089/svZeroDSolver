@@ -58,6 +58,7 @@ EXPECTED_FAILURES = {
                                       'pulsatileFlow_R_coronary_varres.json',
                                       'closedLoopHeart_singleVessel_decomposed.json',
                                       'chamber_sphere_closed_loop.json',
+                                      'chamber_sphere_titin_collagen.json',
                                       'chamber_sphere_straindependent_Caruel.json'
                                       ])
 def test_solver(testfile):
