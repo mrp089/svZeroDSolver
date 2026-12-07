@@ -232,10 +232,14 @@ void ChamberCylinder::setup_dofs(DOFHandler& dofhandler) {
   const int n_pmix = n_ele;
   n_eqn = 3 * n_node + 2 + n_active_var() + 3 + n_vel + n_pmix;
 
-  // Post-processing variables of the active stress law per quadrature point
+  // Post-processing variables per quadrature point: those of the active
+  // stress law, the fiber stretch and those of the material
   std::list<std::string> out_names;
   for (int q = 0; q < n_quad; q++) {
     for (const auto& name : active_stress_->output_names())
+      out_names.push_back(name + "_" + std::to_string(q));
+    out_names.push_back("fiber_stretch_" + std::to_string(q));
+    for (const auto& name : material_->output_names())
       out_names.push_back(name + "_" + std::to_string(q));
   }
   Block::setup_dofs_(dofhandler, n_eqn, int_names, out_names);
@@ -725,23 +729,44 @@ void ChamberCylinder::update_solution(
 void ChamberCylinder::update_outputs(
     Eigen::Matrix<double, Eigen::Dynamic, 1>& y,
     const Eigen::Matrix<double, Eigen::Dynamic, 1>& ydot) {
-  // Post-processing variables of the active stress law at each quadrature
-  // point, the last entries of global_var_ids
-  const int n_out = static_cast<int>(active_stress_->output_names().size());
-  if (n_out == 0) {
-    return;
-  }
+  // Post-processing variables at each quadrature point, the last entries of
+  // global_var_ids: those of the active stress law, the fiber stretch and
+  // those of the material
+  const int n_act = static_cast<int>(active_stress_->output_names().size());
+  const int n_mat = static_cast<int>(material_->output_names().size());
+  const int n_out = n_act + 1 + n_mat;
   const int base =
       static_cast<int>(global_var_ids.size() - output_var_names.size());
-  std::vector<double> a(n_law), adot(n_law), out(n_out);
+  auto Y = [&](int i) { return y[global_var_ids[i]]; };
+  const double beta = Y(i_beta()), eps = Y(i_eps());
+  std::vector<double> a(n_law), adot(n_law), out(std::max(n_act, n_mat));
   for (int q = 0; q < n_quad; q++) {
-    for (int i = 0; i < n_law; i++) {
-      a[i] = y[global_var_ids[i_law(q, i)]];
-      adot[i] = ydot[global_var_ids[i_law(q, i)]];
+    const int o = base + n_out * q;
+    if (n_act > 0) {
+      for (int i = 0; i < n_law; i++) {
+        a[i] = Y(i_law(q, i));
+        adot[i] = ydot[global_var_ids[i_law(q, i)]];
+      }
+      active_stress_->outputs(a.data(), adot.data(), out.data());
+      for (int k = 0; k < n_act; k++) y[global_var_ids[o + k]] = out[k];
     }
-    active_stress_->outputs(a.data(), adot.data(), out.data());
-    for (int k = 0; k < n_out; k++) {
-      y[global_var_ids[base + n_out * q + k]] = out[k];
+    // Kinematics of the quadrature point, as in update_solution
+    const QuadPoint& pt = quad[q];
+    const int A0 = pt.elem, A1 = pt.elem + 1;
+    const double xi[6] = {
+        pt.N[0] * Y(i_rho(A0)) + pt.N[1] * Y(i_rho(A1)),
+        pt.dN[0] * Y(i_rho(A0)) + pt.dN[1] * Y(i_rho(A1)),
+        pt.dN[0] * Y(i_phi(A0)) + pt.dN[1] * Y(i_phi(A1)),
+        beta,
+        eps,
+        pt.dN[0] * Y(i_eta(A0)) + pt.dN[1] * Y(i_eta(A1))};
+    const Kinematics kin = compute_kinematics(xi, pt.R);
+    const Material::Vec3 f(0.0, std::cos(pt.alpha), std::sin(pt.alpha));
+    y[global_var_ids[o + n_act]] = std::sqrt(f.dot(kin.C * f));
+    if (n_mat > 0) {
+      material_->outputs(kin.C, kin.J, f, out.data());
+      for (int k = 0; k < n_mat; k++)
+        y[global_var_ids[o + n_act + 1 + k]] = out[k];
     }
   }
 }

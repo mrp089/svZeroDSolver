@@ -52,8 +52,16 @@
  * derivatives of \f$W\f$ in the invariants come from
  * `scripts/chamber_tangents.py material`.
  *
+ * ### Post-processing variables
+ *
+ * A material may report further quantities at a material point that appear in
+ * none of the governing equations (output_names()), for example the stress
+ * carried by one of its constituents. \ref ChamberCylinder registers them at
+ * each quadrature point and fills them from the converged state with
+ * outputs().
+ *
  * Types (JSON `material` object): `mooney_rivlin`, `exponential`,
- * `mooney_rivlin_exponential`.
+ * `mooney_rivlin_exponential`, `titin_collagen`.
  */
 class Material : public ParameterHolder {
  public:
@@ -100,10 +108,33 @@ class Material : public ParameterHolder {
                                   Mat3* dS) const = 0;
 
   /**
+   * @brief Names of the post-processing variables at a material point
+   *
+   * @return Output names in order, empty if the material has none
+   */
+  virtual std::vector<std::string> output_names() const { return {}; }
+
+  /**
+   * @brief Post-processing variables at a material point
+   *
+   * @param C Right Cauchy-Green tensor
+   * @param J Volume ratio
+   * @param f Unit fiber direction
+   * @param out Values, one per name in output_names()
+   */
+  virtual void outputs(const Mat3& C, double J, const Vec3& f,
+                       double* out) const {
+    (void)C;
+    (void)J;
+    (void)f;
+    (void)out;
+  }
+
+  /**
    * @brief Factory: create a material from a type string
    *
    * @param type_str One of: "mooney_rivlin", "exponential",
-   * "mooney_rivlin_exponential"
+   * "mooney_rivlin_exponential", "titin_collagen"
    * @return Unique pointer to the created material
    */
   static std::unique_ptr<Material> create(const std::string& type_str);
@@ -229,6 +260,86 @@ class ExponentialMaterial : public MooneyRivlinExponentialMaterial {
                                          {"C1", InputParameter()},
                                          {"C2", InputParameter()},
                                          {"C3", InputParameter()}}) {}
+};
+
+/**
+ * @brief Sarcomere-based material with separate titin and collagen fiber
+ * contributions and an isotropic matrix
+ *
+ * The isochoric fiber stretch \f$\bar\lambda = \sqrt{\bar I_4}\f$ maps to the
+ * sarcomere length \f$SL = SL_0\bar\lambda\f$. Titin (intracellular, in
+ * parallel with the cross-bridges) and collagen (extracellular, aligned with
+ * the myocytes) each carry a nominal (first Piola-Kirchhoff) fiber stress,
+ * i.e. force per reference area,
+ * \f[
+ * P_t = \begin{cases}
+ * k_t \left[e^{b_t (SL - SL_t)} - 1\right], & SL \geq SL_t \\
+ * k_t b_t (SL - SL_t), & SL < SL_t
+ * \end{cases}
+ * \qquad
+ * P_c = \begin{cases}
+ * k_c \left[e^{b_c x} - 1 - b_c x\right], & x = SL - SL_c > 0 \\
+ * 0, & \text{otherwise,}
+ * \end{cases}
+ * \f]
+ * an exponential spring above the titin slack length \f$SL_t\f$ with a linear
+ * restoring force below it, and a tension-only collagen network recruited
+ * above \f$SL_c\f$. A neo-Hookean matrix \f$W_1(\bar I_1 - 3)\f$ gives the
+ * wall its cross-fiber and shear stiffness. The strain energy is
+ * \f[
+ * W = W_1(\bar I_1 - 3) + \int_1^{\bar\lambda} (P_t + P_c)\,\mathrm{d}\lambda,
+ * \f]
+ * so the gradient in the invariants is \f$w_1 = W_1\f$ and
+ * \f$w_4 = \partial W/\partial\bar I_4 = (P_t + P_c)/(2\bar\lambda)\f$, and
+ * the stress follows as for \ref MooneyRivlinExponentialMaterial. In uniaxial
+ * fiber extension the fiber stress is thus the sum of the two nominal
+ * stresses, as in the spherical version of this law.
+ *
+ * Linearization: \f$h_{44} = \partial w_4/\partial\bar I_4 =
+ * (\bar\lambda P' - P)/(4\bar\lambda^3)\f$ with \f$P = P_t + P_c\f$ and
+ * \f$P' = \mathrm{d}P/\mathrm{d}\bar\lambda = SL_0\,\mathrm{d}P/\mathrm{d}SL\f$
+ * (\f$k_t b_t e^{b_t(SL - SL_t)}\f$ or \f$k_t b_t\f$ for titin,
+ * \f$k_c b_c (e^{b_c x} - 1)\f$ for collagen), and \f$h_{11} = 0\f$. The
+ * exponents are capped at 300.
+ *
+ * Parameters: `SL0` (sarcomere length at \f$\bar\lambda = 1\f$), `SL_titin`,
+ * `k_titin`, `b_titin`, `SL_collagen`, `k_collagen`, `b_collagen` (lengths in
+ * the unit of `SL0`, stiffnesses in stress units, exponents in inverse length
+ * units), `W1` (optional, default 0)
+ *
+ * Post-processing variables: `sarcomere_length` \f$SL\f$, `titin_stress`
+ * \f$P_t/\bar\lambda\f$ and `collagen_stress` \f$P_c/\bar\lambda\f$, the fiber
+ * stresses of the two constituents in the second Piola-Kirchhoff measure of
+ * the active stress.
+ */
+class TitinCollagenMaterial : public Material {
+ public:
+  TitinCollagenMaterial()
+      : Material({{"SL0", InputParameter()},
+                  {"SL_titin", InputParameter()},
+                  {"k_titin", InputParameter()},
+                  {"b_titin", InputParameter()},
+                  {"SL_collagen", InputParameter()},
+                  {"k_collagen", InputParameter()},
+                  {"b_collagen", InputParameter()},
+                  {"W1", InputParameter(true, false, true, 0.0)}}) {}
+
+  Mat3 stress(const Mat3& C, double J, const Vec3& f) const override;
+  Mat3 stress_derivatives(const Mat3& C, double J, const Vec3& f, int n,
+                          const Mat3* dC, const double* dJ,
+                          Mat3* dS) const override;
+  std::vector<std::string> output_names() const override {
+    return {"sarcomere_length", "titin_stress", "collagen_stress"};
+  }
+  void outputs(const Mat3& C, double J, const Vec3& f,
+               double* out) const override;
+
+ private:
+  /// Nominal titin and collagen fiber stresses and their derivatives in SL
+  struct Nominal {
+    double Pt, dPt, Pc, dPc;
+  };
+  Nominal nominal(double SL) const;
 };
 
 #endif  // SVZERODSOLVER_MODEL_MATERIAL_HPP_

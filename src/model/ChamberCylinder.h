@@ -210,9 +210,13 @@
  *   DOFs \f$w=\dot\zeta\f$
  * * `pmix_<e>` - Element hydrostatic pressure \f$p_e\f$ (P0 mixed u/p)
  *
- * The post-processing variables of the active stress law follow at each
- * quadrature point (e.g. `sigma_c_<q>`, `sigma_s_<q>`, `e_s_<q>` for
- * `strain_dependent`); they appear in no equation.
+ * Post-processing variables follow at each quadrature point `q`; they appear
+ * in no equation: those of the active stress law (e.g. `sigma_c_<q>`,
+ * `sigma_s_<q>`, `e_s_<q>` for `strain_dependent`), the fiber stretch
+ * `fiber_stretch_<q>` \f$\lambda\f$ and those of the material (e.g.
+ * `sarcomere_length_<q>`, `titin_stress_<q>`, `collagen_stress_<q>` for
+ * `titin_collagen`). Quadrature point `q` lies in element `q / 3`, at the
+ * Gauss points \f$-\sqrt{3/5}, 0, \sqrt{3/5}\f$ of its local coordinate.
  *
  * (node index `A` runs from 0 at the endocardium \f$R_i\f$ to `num_elements`
  * at the epicardium \f$R_e\f$.)
